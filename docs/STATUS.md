@@ -104,7 +104,10 @@ queue depths.
 **NDL.** `libNDL_directmedia.so.1` is opened at launch and the v2 entry points resolved by name (a webOS 4 TV only
 has the v1 API, and a direct call to `NDL_DirectMediaLoad()` there killed the process: issue #5). A webOS 4 TV uses
 the v1 calls instead: an OLED C8 on 4.4.3 streamed 1080p60 H.264 through them without a lost frame or socket drop
-([webos4-v1-observed.txt](webos4-v1-observed.txt)).
+([webos4-v1-observed.txt](webos4-v1-observed.txt)). On a `k3lp`/`k5lp` chip `NDL_DirectAudioOpen` crashes the app
+inside LG's libkadaptor (issue #29), so there the sound goes through PulseAudio (`media/pulse.c`, libpulse-simple
+opened at runtime) and the picture stays on NDL. A user's shim with the same calls played picture and sound on a
+k5lp set; the built-in path is not yet proven on a TV.
 `NDL_DirectAudioPlay` blocks once ~80 ms of PCM is queued (which paces the audio feeder);
 `NDL_DirectVideoPlay` returns in 2 ms or less in steady state (up to 80 ms right after load); the render queue holds
 5 frames at most. NDL draws on a plane below the app surface, so while streaming the surface is cleared

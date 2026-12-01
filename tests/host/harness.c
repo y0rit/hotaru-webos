@@ -28,6 +28,7 @@
 #include "log.h"
 #include "media/feeder.h"
 #include "media/pacer.h"
+#include "media/pulse.h"
 #include "net/avatar.h"
 #include "net/update.h"
 #include "platform/tv.h"
@@ -559,6 +560,14 @@ static void test_tv_identity(void) {
            "the chip is machineName trimmed and lowercased, \"?\" when empty or absent");
     if (access("/etc/prefs/properties/machineName", R_OK) != 0)
         expect(!strcmp(tv_chip(), "?"), "off a TV the chip is unknown");
+
+    /* the chips whose NDL audio crashes the app (issue #29) play through PulseAudio; every other one keeps NDL */
+    expect(pulse_chip_wants("k5lp") && pulse_chip_wants("k3lp"),
+           "a k3lp or k5lp TV plays its sound through PulseAudio");
+    expect(!pulse_chip_wants("o18") && !pulse_chip_wants("m16p3") && !pulse_chip_wants("?") && !pulse_chip_wants(NULL),
+           "any other chip, or an unknown one, keeps NDL audio");
+    expect(!pulse_open(2, 48000) && pulse_latency_ms() < 0 && !pulse_write("x", 1),
+           "a build without PulseAudio opens nothing and writes nothing");
 }
 
 /* each launch keeps the last run's log as <path>.1 (a crashed run is read after the relaunch); anything that is

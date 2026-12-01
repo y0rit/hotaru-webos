@@ -37,7 +37,8 @@ src/
   chiaki/           session.h: the libchiaki wrapper API; session_real.c the real backend
                     (HOTARU_HAVE_LIBCHIAKI), session.c the simulation (host tests, simulator)
   media/            ndl.[ch] NDL hardware video + PCM audio, v2 or v1 (ndl_v1.[ch] the calls a webOS 4 TV
-                    has); feeder.[ch] media worker threads; pacer.[ch] even playout cadence for "Smooth playback"
+                    has; pulse.[ch] the PulseAudio sound of the k3lp/k5lp chips whose NDL audio crashes);
+                    feeder.[ch] media worker threads; pacer.[ch] even playout cadence for "Smooth playback"
   net/              update.[ch]: is a newer release out (GitHub's latest release, once per launch);
                     avatar.[ch]: each PSN account's avatar, fetched after sign-in and Refresh consoles, kept
                     next to hotaru.conf (no LVGL: ui/art.c decodes it when avatar_generation() moves on)

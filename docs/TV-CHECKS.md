@@ -194,10 +194,15 @@ the app then plays H.264 SDR only.
   the connect ends with "The TV did not give Hotaru its video decoder" instead of a black session. A refused audio
   open keeps the picture: `No sound: DirectAudioOpen failed ...` and `... H.264, no sound (v1 API)`. A log that ends
   at the `DirectAudioOpen` line crashed inside it (issue #29); after relaunching, that run is `/tmp/hotaru.log.1`.
+  On a `k3lp`/`k5lp` chip the app does not call DirectAudioOpen, because there it crashes the app: the log says
+  `ndl: chip k5lp: its NDL audio crashes the app, so the sound goes through PulseAudio`, `pulse: playback open ...`
+  and `... H.264 + PCM 48000 Hz stereo (v1 API, sound through PulseAudio)`. If PulseAudio does not open, the picture
+  stays with `No sound: PulseAudio did not open (...)`; the app never falls back to NDL audio on those chips.
   Settings > Stream > Codec offers H.264 alone, and the console is asked for H.264 SDR even if the saved settings
   say H.265 or HDR.
 - **It decides** whether the second DirectVideoOpen ever gets a plane back from a TV that refused the first: if it
-  never does, the retry can go.
+  never does, the retry can go. On a `k3lp`/`k5lp` set it also decides whether the PulseAudio sound stays in step
+  with the NDL picture in a long session (the two run on different clocks).
 - **Note** the picture's position (the plane is placed with `NDL_DirectVideoSetArea`, letterboxed if the aspect
   differs), the audio, and whether the first frames arrive. moonlight-tv's compatibility table marks webOS 4.3.0 as
   broken, so the webOS version (first line of the log) matters. A set that misbehaves may need what ss4s's `webos4`
