@@ -20,6 +20,7 @@
 #ifdef HOTARU_HAVE_NDL
 
 #include "ndl_v1.h"
+#include "pulse.h"
 
 #define NDL_DIRECTMEDIA_API_VERSION 2
 #include <NDL_directmedia_v2.h>
@@ -30,6 +31,7 @@
 #include <time.h>
 
 #include "../log.h"
+#include "../platform/tv.h"
 
 #define NDL_AUDIO_RATE 48000 /* Remote Play audio is 48 kHz stereo Opus */
 
@@ -82,9 +84,13 @@ static struct {
     const char *missing; /* the symbol the TV does not have, for the log */
 } g_api;
 
+typedef enum { AUDIO_NONE, AUDIO_NDL, AUDIO_PULSE } ndl_audio_t;
+
 static struct {
     bool initialized, loaded;
-    bool audio; /* the PCM output is open: a v1 TV whose audio open is refused keeps the picture */
+    /* where the PCM goes: a v1 TV whose audio open is refused keeps the picture with no sound, and a v1 TV whose
+     * NDL audio crashes (media/pulse.h) plays it through PulseAudio */
+    ndl_audio_t audio;
     uint64_t loaded_ms;
     bool video_error_logged, audio_error_logged;
 } g;
@@ -231,6 +237,25 @@ static bool v1_video_open(int width, int height) {
     return false;
 }
 
+/* the v1 sound: NDL's own audio open, except on the chips where it crashes the app (issue #29), which play through
+ * PulseAudio. Those never fall back to NDL audio: no sound is better than an app that closes. */
+static ndl_audio_t v1_audio_open(void) {
+    const char *chip = tv_chip();
+    if (pulse_chip_wants(chip)) {
+        log_msg("ndl: chip %s: its NDL audio crashes the app, so the sound goes through PulseAudio", chip);
+        if (pulse_open(2, NDL_AUDIO_RATE)) return AUDIO_PULSE;
+        log_event(LOG_WARN, "NDL", "No sound: PulseAudio did not open (%s)", pulse_error());
+        return AUDIO_NONE;
+    }
+    /* a k5lp TV crashed inside this call (issue #29): the line before it is the last one such a run leaves */
+    log_msg("ndl: v1 DirectAudioOpen PCM %d Hz stereo, chip %s (a log that ends here crashed inside it)",
+            NDL_AUDIO_RATE, chip);
+    int r = ndl_v1_audio_open(2, NDL_AUDIO_RATE);
+    if (r == 0) return AUDIO_NDL;
+    log_event(LOG_WARN, "NDL", "No sound: DirectAudioOpen failed (%d): %s", r, ndl_error());
+    return AUDIO_NONE;
+}
+
 ndl_result_t ndl_open(const stream_settings_t *stream) {
     if (g.loaded) return NDL_OPEN_OK;
     if (!stream || !api_load()) return NDL_OPEN_FAILED;
@@ -246,17 +271,13 @@ ndl_result_t ndl_open(const stream_settings_t *stream) {
             return NDL_OPEN_REFUSED;
         }
         v1_place((int)stream->width, (int)stream->height);
-        /* a k5lp TV crashes inside this call (issue #29): the line before it is the last one such a run leaves */
-        log_msg("ndl: v1 DirectAudioOpen PCM %d Hz stereo (a log that ends here crashed inside it)", NDL_AUDIO_RATE);
-        int r = ndl_v1_audio_open(2, NDL_AUDIO_RATE);
-        g.audio = r == 0;
-        if (!g.audio) log_event(LOG_WARN, "NDL", "No sound: DirectAudioOpen failed (%d): %s", r, ndl_error());
+        g.audio = v1_audio_open();
         g.loaded = true;
         g.loaded_ms = now_ms();
         g.video_error_logged = g.audio_error_logged = false;
-        if (g.audio)
-            log_event(LOG_OK, "NDL", "%dx%d H.264 + PCM %d Hz stereo (v1 API)", stream->width, stream->height,
-                      NDL_AUDIO_RATE);
+        if (g.audio != AUDIO_NONE)
+            log_event(LOG_OK, "NDL", "%dx%d H.264 + PCM %d Hz stereo (v1 API, sound through %s)", stream->width,
+                      stream->height, NDL_AUDIO_RATE, g.audio == AUDIO_PULSE ? "PulseAudio" : "NDL");
         else log_event(LOG_OK, "NDL", "%dx%d H.264, no sound (v1 API)", stream->width, stream->height);
         return NDL_OPEN_OK;
     }
@@ -281,7 +302,7 @@ ndl_result_t ndl_open(const stream_settings_t *stream) {
     g_hdr_done = false;
     g_hdr_frames = 0;
     g.loaded = true;
-    g.audio = true; /* v2 loads the picture and the sound together */
+    g.audio = AUDIO_NDL; /* v2 loads the picture and the sound together */
     g.loaded_ms = now_ms();
     g.video_error_logged = g.audio_error_logged = false;
     log_event(LOG_OK, "NDL", "%dx%d %s%s + PCM %d Hz stereo", stream->width, stream->height,
@@ -292,12 +313,14 @@ ndl_result_t ndl_open(const stream_settings_t *stream) {
 void ndl_close(void) {
     const ndl_api_t *a = &g_api.api;
     if (g.loaded && g_api.kind == NDL_V1) {
-        if (g.audio) ndl_v1_audio_close();
+        if (g.audio == AUDIO_NDL) ndl_v1_audio_close();
+        else if (g.audio == AUDIO_PULSE) pulse_close();
         ndl_v1_video_close();
     } else if (g.loaded) {
         a->unload();
     }
-    g.loaded = g.audio = false;
+    g.loaded = false;
+    g.audio = AUDIO_NONE;
     media_quit();
 }
 
@@ -455,7 +478,15 @@ bool ndl_push_video(const uint8_t *nal, size_t len, int64_t pts_us) {
 
 bool ndl_push_audio(const uint8_t *pcm, size_t len, int64_t pts_us) {
     (void)pts_us;
-    if (!g.loaded || !g.audio || !pcm || !len) return false;
+    if (!g.loaded || g.audio == AUDIO_NONE || !pcm || !len) return false;
+    if (g.audio == AUDIO_PULSE) {
+        if (pulse_write(pcm, len)) return true;
+        if (!g.audio_error_logged) {
+            g.audio_error_logged = true;
+            log_event(LOG_ERR, "NDL", "PulseAudio write failed: %s", pulse_error());
+        }
+        return false;
+    }
     int r = g_api.kind == NDL_V1
                 ? ndl_v1_audio_play(pcm, (unsigned int)len)
                 : g_api.api.audio_play((void *)pcm, (unsigned int)len, (long long)(now_ms() - g.loaded_ms));
@@ -478,6 +509,7 @@ int ndl_video_buffered(void) {
 
 int ndl_audio_buffered_ms(void) {
     int avail = 0, total = 0;
+    if (g.loaded && g.audio == AUDIO_PULSE) return pulse_latency_ms();
     if (g_api.kind == NDL_V1) return -1; /* v1 reports free space only, no total to subtract it from */
     if (!g.loaded || !g_api.api.audio_avail || !g_api.api.audio_total || g_api.api.audio_avail(&avail) != 0 ||
         g_api.api.audio_total(&total) != 0)

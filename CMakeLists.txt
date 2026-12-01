@@ -58,6 +58,16 @@ if(CMAKE_CROSSCOMPILING)
     else()
         message(WARNING "NDL DirectMedia headers not found: building without hardware media")
     endif()
+    # PulseAudio: the sound of the webOS 4 chips whose NDL audio crashes the app (media/pulse.h, issue #29).
+    # media/pulse.c opens libpulse-simple.so.0 at runtime, so only the headers are needed at build time.
+    find_path(PULSE_INCLUDE_DIR NAMES pulse/simple.h)
+    if(PULSE_INCLUDE_DIR)
+        message(STATUS "PulseAudio headers: ${PULSE_INCLUDE_DIR}")
+        target_compile_definitions(hotaru PRIVATE HOTARU_HAVE_PULSE=1)
+        target_include_directories(hotaru SYSTEM PRIVATE "${PULSE_INCLUDE_DIR}")
+    else()
+        message(WARNING "PulseAudio headers not found: a k3lp/k5lp TV will stream with no sound")
+    endif()
 
     install(TARGETS hotaru RUNTIME DESTINATION .)
     install(FILES appinfo.json assets/icon.png assets/largeIcon.png DESTINATION .)

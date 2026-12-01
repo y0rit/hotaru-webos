@@ -147,6 +147,9 @@ Settings. The TV remote's arrows, OK and Back do the same.
 - **"The TV did not give Hotaru its video decoder"**: the TV refused to play video for the app. Seen on webOS 4
   TVs after earlier runs closed by themselves: such a TV keeps the decoder until it is unplugged. Unplug it for a
   minute (with Quick Start+ on, turning it off with the remote is only standby), then try again.
+- **No sound on a 2018-2019 TV (webOS 4)**: on some of these TVs LG's own audio output closes the app, so Hotaru
+  plays the sound through the TV's PulseAudio instead. If the log says `No sound: PulseAudio did not open`, send the
+  log in an issue.
 - **A controller's buttons are wrong**: turn Settings > About > **Diagnostics** on, close and reopen Hotaru (the
   switch is kept, and the fresh log opens with the pad's keys and axis ranges), then open Settings > **Log** with the
   remote. Press each control once: Cross, Circle, Square, Triangle, L1, R1, L2 and R2 fully down, L3, R3, Create
